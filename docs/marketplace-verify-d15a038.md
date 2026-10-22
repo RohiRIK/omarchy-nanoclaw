@@ -26,7 +26,7 @@ https://github.com/RohiRIK/omarchy-nanoclaw
 
 ### Target commit
 
-78169c1628176749700c4bffcbb9526be2f065c3
+d15a0386da82aabde5471ac3c1c02c80aa232ab1
 
 ### Verification acknowledgment
 
@@ -39,8 +39,7 @@ Checked 2026-10-22 against `origin`:
 
 - Marketplace issue: https://github.com/omacom/omarchy-plugin-marketplace/issues/8977
 - Listed commit: `285c593fb2139398b17e33abca1a2224954b1862` (approved Sep 28)
-- Pushed HEAD: `78169c1628176749700c4bffcbb9526be2f065c3` (`docs: document free opencode setup`), 1 commit after the listed snapshot
-- CI: `test` passed on the target commit — https://github.com/RohiRIK/omarchy-nanoclaw/actions/runs/38048321608
-- Local `main`: `ebe3e4b47a031439a5e0b4429f9e6059c1b6f932`, 8 commits ahead of `origin/main`; those commits are not part of this request
+- Pushed HEAD: `d15a0386da82aabde5471ac3c1c02c80aa232ab1` (`docs: refresh marketplace verify request`), 10 commits after the listed snapshot
+- CI: `test` passed on the target commit — https://github.com/RohiRIK/omarchy-nanoclaw/actions/runs/39736448219
 
-If `main` is pushed again before this request is filed, update **Target commit** to the new pushed HEAD before filing.
+The marketplace requires the target to match the current repository HEAD. This draft update is kept local (not pushed) so it does not move HEAD away from the requested commit. If `main` is pushed again before this request is filed, update **Target commit** to the new pushed HEAD before filing.
