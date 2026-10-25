@@ -171,6 +171,16 @@ ctl_in ok agent-delete confirm-agent
 [[ $(q "SELECT count(*) FROM agent_groups WHERE folder='confirm-agent'") == 0 ]] \
   && tar -tzf "$BK"/agent-confirm-agent-*.tar.gz 2>/dev/null | grep -q "memory/index.md" \
   && pass "agent-delete: 'ok' confirms deletion" || fail "agent-delete: 'ok' did not delete or back up"
+python3 -c "
+import sqlite3; db = sqlite3.connect('$CO/data/v2.db')
+db.execute(\"INSERT INTO agent_groups VALUES ('ag-test-yes', 'Auto Agent', 'auto-agent', 'claude', '5')\")
+db.commit()"
+mkdir -p "$CO/groups/auto-agent/memory"
+echo "remember me three" >"$CO/groups/auto-agent/memory/index.md"
+ctl_in "" agent-delete --yes auto-agent
+[[ $(q "SELECT count(*) FROM agent_groups WHERE folder='auto-agent'") == 0 ]] \
+  && tar -tzf "$BK"/agent-auto-agent-*.tar.gz 2>/dev/null | grep -q "memory/index.md" \
+  && pass "agent-delete: --yes deletes behind the scenes without prompt" || fail "agent-delete: --yes did not delete"
 
 # --- argument validation -----------------------------------------------------
 NANOCLAW_PATH="$CO" "$CTL" template-install ../../etc </dev/null >/dev/null 2>&1 \

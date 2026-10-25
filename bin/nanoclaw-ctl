@@ -319,6 +319,43 @@ clean() {
   say "Clean."
 }
 
+agent_delete() {
+  need_host
+  local yes=false target="" a id name row
+  while (($#)); do
+    case "$1" in
+      --yes|-y) yes=true ;;
+      *) [[ -z $target ]] && target="$1" ;;
+    esac
+    shift
+  done
+  [[ -n $target ]] || die "agent-delete [--yes] <folder>"
+  row="$(dbq "SELECT id, name FROM agent_groups WHERE folder=?" "$target")"
+  [[ -n $row ]] || die "No agent '$target'"
+  id="${row%%$'\t'*}"
+  name="${row#*$'\t'}"
+  if [[ -n $name && $name != "$target" ]]; then
+    echo "This deletes agent '$name' ($target) with its memory, conversations and tasks."
+  else
+    echo "This deletes agent '$target' with its memory, conversations and tasks."
+  fi
+  echo "Its files are backed up to $BACKUP_DIR first."
+  if ! $yes; then
+    read -rp "Type the agent name ($target) or 'ok' to confirm: " a
+    [[ $a == "$target" || ( -n $name && $a == "$name" ) || ${a,,} == "ok" ]] || { echo "Not deleted."; pause; exit 1; }
+  fi
+  backup_dir "$checkout/groups/$target" "agent-$target" >/dev/null
+  backup_dir "$checkout/data/v2-sessions/$id" "sessions-$target" >/dev/null
+  ncl groups delete --id "$id" && {
+    docker ps -aq --filter "label=nanoclaw-group-folder=$target" | xargs -r docker rm -f >/dev/null 2>&1
+    rm -rf "${checkout:?}/groups/$target" "${checkout:?}/data/v2-sessions/$id"
+    say "Deleted ${name:-$target}."
+    command -v omarchy-notification-send >/dev/null 2>&1 && \
+      omarchy-notification-send "NanoClaw: deleted ${name:-$target}" "Files backed up to backups/"
+  }
+  [[ -t 0 ]] && ! $yes && pause
+}
+
 action="${1:-}"; shift || true
 [[ -n $checkout && $action != disposable ]] && recover_muted
 
@@ -372,31 +409,14 @@ case "$action" in
   agent-restart)
     need_host; [[ -n ${1:-} ]] || die "agent-restart <folder>"
     id="$(dbq "SELECT id FROM agent_groups WHERE folder=?" "$1")"; [[ -n $id ]] || die "No agent '$1'"
-    ncl groups restart --id "$id"; pause
-    ;;
-  agent-delete)
-    need_host; [[ -n ${1:-} ]] || die "agent-delete <folder>"
-    row="$(dbq "SELECT id, name FROM agent_groups WHERE folder=?" "$1")"
-    [[ -n $row ]] || die "No agent '$1'"
-    id="${row%%$'\t'*}"
-    name="${row#*$'\t'}"
-    if [[ -n $name && $name != "$1" ]]; then
-      echo "This deletes agent '$name' ($1) with its memory, conversations and tasks."
-    else
-      echo "This deletes agent '$1' with its memory, conversations and tasks."
-    fi
-    echo "Its files are backed up to $BACKUP_DIR first."
-    read -rp "Type the agent name ($1) or 'ok' to confirm: " a
-    [[ $a == "$1" || ( -n $name && $a == "$name" ) || ${a,,} == "ok" ]] || { echo "Not deleted."; pause; exit 1; }
-    backup_dir "$checkout/groups/$1" "agent-$1" >/dev/null
-    backup_dir "$checkout/data/v2-sessions/$id" "sessions-$1" >/dev/null
-    ncl groups delete --id "$id" && {
-      docker ps -aq --filter "label=nanoclaw-group-folder=$1" | xargs -r docker rm -f >/dev/null 2>&1
-      rm -rf "${checkout:?}/groups/$1" "${checkout:?}/data/v2-sessions/$id"
-      say "Deleted ${name:-$1}."
+    ncl groups restart --id "$id" && {
+      say "Restarted $1."
+      command -v omarchy-notification-send >/dev/null 2>&1 && \
+        omarchy-notification-send "NanoClaw: restarted $1"
     }
-    pause
+    [[ -t 0 ]] && pause
     ;;
+  agent-delete) agent_delete "$@" ;;
   templates)
     templates_sync
     python3 - "$TEMPLATES_CACHE/index.json" "${checkout:-/nonexistent}/templates" <<'EOF'

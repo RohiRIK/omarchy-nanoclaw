@@ -61,6 +61,10 @@ Panel {
   function refresh() { if (!dashProc.running) dashProc.running = true }
   function inTerminal(cmd) { if (bar) bar.run(term + binDir + "/" + cmd); root.close() }
   function ctl(args) { inTerminal("nanoclaw-ctl " + args) }
+  function ctlBg(args) {
+    if (bar) bar.run(binDir + "/nanoclaw-ctl " + args)
+    delayRefreshTimer.restart()
+  }
   function menu(route) { if (bar) bar.run("omarchy-menu summon " + route); root.close() }
 
   IpcHandler {
@@ -91,6 +95,12 @@ Panel {
     running: true
     repeat: true
     triggeredOnStart: true
+    onTriggered: root.refresh()
+  }
+  Timer {
+    id: delayRefreshTimer
+    interval: 800
+    repeat: false
     onTriggered: root.refresh()
   }
   onOpenedChanged: if (opened) refresh()
@@ -283,13 +293,13 @@ Panel {
                 PanelActionButton {
                   iconText: "󰑓"; tooltipText: "Restart"
                   foreground: root.foreground; fontFamily: root.fontFamily
-                  onClicked: root.ctl("agent-restart " + modelData.folder)
+                  onClicked: root.ctlBg("agent-restart " + modelData.folder)
                 }
                 PanelActionButton {
                   iconText: "󰆴"; tooltipText: "Delete"
                   foreground: root.foreground; fontFamily: root.fontFamily
                   hoverColor: root.urgent
-                  onClicked: root.ctl("agent-delete " + modelData.folder)
+                  onClicked: root.ctlBg("agent-delete --yes " + modelData.folder)
                 }
               }
             }
