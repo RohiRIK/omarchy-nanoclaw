@@ -58,6 +58,23 @@ Panel {
                    : "Service " + snap.service
   }
 
+  property var busyAgents: ({})
+
+  function setAgentBusy(folder, label) {
+    var b = Object.assign({}, root.busyAgents)
+    if (label) b[folder] = label
+    else delete b[folder]
+    root.busyAgents = b
+  }
+
+  function actionAgent(folder, ctlCmd, label) {
+    root.setAgentBusy(folder, label)
+    if (bar) bar.run(binDir + "/nanoclaw-ctl " + ctlCmd + " " + folder)
+    busyPollTimer.folder = folder
+    busyPollTimer.ticks = 0
+    busyPollTimer.restart()
+  }
+
   function refresh() { if (!dashProc.running) dashProc.running = true }
   function inTerminal(cmd) { if (bar) bar.run(term + binDir + "/" + cmd); root.close() }
   function ctl(args) { inTerminal("nanoclaw-ctl " + args) }
@@ -102,6 +119,25 @@ Panel {
     interval: 800
     repeat: false
     onTriggered: root.refresh()
+  }
+  Timer {
+    id: busyPollTimer
+    property string folder: ""
+    property int ticks: 0
+    interval: 500
+    repeat: true
+    onTriggered: {
+      ticks++
+      root.refresh()
+      var stillPresent = false
+      for (var i = 0; i < root.agents.length; i++) {
+        if (root.agents[i].folder === folder) { stillPresent = true; break }
+      }
+      if (!stillPresent || ticks >= 10) {
+        root.setAgentBusy(folder, "")
+        stop()
+      }
+    }
   }
   onOpenedChanged: if (opened) refresh()
 
@@ -261,7 +297,9 @@ Panel {
           Repeater {
             model: root.agents
             delegate: Item {
+              id: agentItem
               required property var modelData
+              readonly property bool isBusy: !!root.busyAgents[modelData.folder]
               width: column.width
               height: agentCol.implicitHeight
               Column {
@@ -269,20 +307,24 @@ Panel {
                 anchors.left: parent.left
                 anchors.right: agentActions.left
                 anchors.rightMargin: Style.space(8)
+                opacity: agentItem.isBusy ? 0.6 : 1.0
+                Behavior on opacity { NumberAnimation { duration: 150 } }
                 Text {
                   width: parent.width
                   text: (modelData.running > 0 ? "● " : "○ ") + modelData.name
                         + (modelData.disposable ? "  (disposable)" : "")
-                  color: modelData.running > 0 ? root.foreground : root.dim
+                  color: agentItem.isBusy ? root.dim : (modelData.running > 0 ? root.foreground : root.dim)
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.body
                   elide: Text.ElideRight
                   textFormat: Text.PlainText
                 }
                 Caption {
-                  text: modelData.provider + " · " + modelData.activeSessions + "/" + modelData.sessions
-                        + " sessions · " + modelData.running + " running"
-                        + (modelData.channels.length ? " · " + modelData.channels.join(", ") : "")
+                  text: agentItem.isBusy ? root.busyAgents[modelData.folder]
+                                         : (modelData.provider + " · " + modelData.activeSessions + "/" + modelData.sessions
+                                            + " sessions · " + modelData.running + " running"
+                                            + (modelData.channels.length ? " · " + modelData.channels.join(", ") : ""))
+                  color: agentItem.isBusy ? root.urgent : root.dim
                 }
               }
               Row {
@@ -290,16 +332,36 @@ Panel {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Style.space(4)
-                PanelActionButton {
-                  iconText: "󰑓"; tooltipText: "Restart"
-                  foreground: root.foreground; fontFamily: root.fontFamily
-                  onClicked: root.ctlBg("agent-restart " + modelData.folder)
+                Item {
+                  visible: agentItem.isBusy
+                  width: Style.space(22)
+                  height: Style.space(22)
+                  Text {
+                    anchors.centerIn: parent
+                    text: "󰑐"
+                    color: root.urgent
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.icon
+                    RotationAnimator on rotation {
+                      running: agentItem.isBusy
+                      from: 0; to: 360
+                      duration: 800
+                      loops: Animation.Infinite
+                    }
+                  }
                 }
                 PanelActionButton {
+                  visible: !agentItem.isBusy
+                  iconText: "󰑓"; tooltipText: "Restart"
+                  foreground: root.foreground; fontFamily: root.fontFamily
+                  onClicked: root.actionAgent(modelData.folder, "agent-restart", "Restarting…")
+                }
+                PanelActionButton {
+                  visible: !agentItem.isBusy
                   iconText: "󰆴"; tooltipText: "Delete"
                   foreground: root.foreground; fontFamily: root.fontFamily
                   hoverColor: root.urgent
-                  onClicked: root.ctlBg("agent-delete --yes " + modelData.folder)
+                  onClicked: root.actionAgent(modelData.folder, "agent-delete --yes", "Deleting…")
                 }
               }
             }
