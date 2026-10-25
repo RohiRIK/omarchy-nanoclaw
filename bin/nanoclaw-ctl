@@ -179,7 +179,8 @@ disposable() {
     rm -f "$STATE_DIR/disposable-muted.tsv" "$STATE_DIR/disposable.pid"
     [[ -n $tmp_id ]] && ncl groups delete --id "$tmp_id" >/dev/null
     docker ps -aq --filter "label=nanoclaw-group-folder=$folder" | xargs -r docker rm -f >/dev/null 2>&1
-    rm -rf "${checkout:?}/groups/$folder" "${checkout:?}/data/v2-sessions/${tmp_id:-none}"
+    rm_dir "${checkout:?}/groups/$folder"
+    rm_dir "${checkout:?}/data/v2-sessions/${tmp_id:-none}"
     say "Done. Nothing from that session was kept."
   }
   trap cleanup EXIT INT TERM HUP
@@ -224,6 +225,17 @@ backup_dir() { # dir label
   mkdir -p "$BACKUP_DIR"
   local out="$BACKUP_DIR/$2-$(date +%Y%m%d-%H%M%S).tar.gz"
   tar -czf "$out" -C "$(dirname "$1")" "$(basename "$1")" && printf '%s\n' "$out"
+}
+
+# Safely remove a directory, falling back to docker if container root created files inside it.
+rm_dir() {
+  local d="$1"
+  [[ -e $d ]] || return 0
+  rm -rf "$d" 2>/dev/null && return 0
+  if command -v docker >/dev/null && [[ -e $d ]]; then
+    docker run --rm -v "$(dirname "$d"):/parent" alpine rm -rf "/parent/$(basename "$d")" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$d" 2>/dev/null || true
 }
 
 live_disposable_folder() {
@@ -308,10 +320,11 @@ clean() {
       continue
     fi
     docker ps -aq --filter "label=nanoclaw-group-folder=$folder" | xargs -r docker rm -f >/dev/null 2>&1
-    rm -rf "${checkout:?}/groups/$folder" "${checkout:?}/data/v2-sessions/$id"
+    rm_dir "${checkout:?}/groups/$folder"
+    rm_dir "${checkout:?}/data/v2-sessions/$id"
   done
   for d in "${orphans[@]}"; do
-    out="$(backup_dir "$d" "orphan-$(basename "$d")")" && rm -rf "${d:?}" && say "Moved $(basename "$d") to $out"
+    out="$(backup_dir "$d" "orphan-$(basename "$d")")" && rm_dir "${d:?}" && say "Moved $(basename "$d") to $out"
   done
   for row in "${containers[@]}"; do [[ -n $row ]] && docker rm -f "${row%%$'\t'*}" >/dev/null 2>&1; done
   for row in "${images[@]}"; do [[ -n $row ]] && docker rmi "${row%%$'\t'*}" >/dev/null 2>&1; done
@@ -348,7 +361,8 @@ agent_delete() {
   backup_dir "$checkout/data/v2-sessions/$id" "sessions-$target" >/dev/null
   ncl groups delete --id "$id" && {
     docker ps -aq --filter "label=nanoclaw-group-folder=$target" | xargs -r docker rm -f >/dev/null 2>&1
-    rm -rf "${checkout:?}/groups/$target" "${checkout:?}/data/v2-sessions/$id"
+    rm_dir "${checkout:?}/groups/$target"
+    rm_dir "${checkout:?}/data/v2-sessions/$id"
     say "Deleted ${name:-$target}."
     command -v omarchy-notification-send >/dev/null 2>&1 && \
       omarchy-notification-send "NanoClaw: deleted ${name:-$target}" "Files backed up to backups/"
