@@ -39,7 +39,7 @@ TEMPLATES_REF="7d3cb40409a4a7b8f2cf562b0d80fceb612b941b"
 TEMPLATES_URL="https://codeload.github.com/nanocoai/nanoclaw-templates/tar.gz/$TEMPLATES_REF"
 TEMPLATES_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/rohirik.nanoclaw/templates-${TEMPLATES_REF:0:12}"
 
-die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+die() { printf '\033[31m%s\033[0m\n' "$*" >&2; pause; exit 1; }
 say() { printf '\033[2m%s\033[0m\n' "$*"; }
 
 checkout=""
@@ -57,6 +57,20 @@ ncl() { need_checkout; "$checkout/bin/ncl" "$@" 2> >(grep -v -e DEP0205 -e trace
 host_up() { [[ -S $checkout/data/ncl.sock ]]; }
 need_host() {
   need_checkout
+  if ! host_up; then
+    if command -v systemctl >/dev/null; then
+      local u
+      u="$(unit)"
+      if systemctl --user is-active "$u" >/dev/null 2>&1 || systemctl --user is-enabled "$u" >/dev/null 2>&1 || [[ -f ~/.config/systemd/user/$u.service ]]; then
+        say "Starting NanoClaw service…"
+        systemctl --user start "$u" 2>/dev/null || true
+        for _ in {1..20}; do
+          host_up && break
+          sleep 0.5
+        done
+      fi
+    fi
+  fi
   host_up || die "The NanoClaw service is not running. Start it with: nanoclaw-ctl service start"
 }
 
@@ -362,17 +376,24 @@ case "$action" in
     ;;
   agent-delete)
     need_host; [[ -n ${1:-} ]] || die "agent-delete <folder>"
-    id="$(dbq "SELECT id FROM agent_groups WHERE folder=?" "$1")"; [[ -n $id ]] || die "No agent '$1'"
-    echo "This deletes agent '$1' with its memory, conversations and tasks."
+    row="$(dbq "SELECT id, name FROM agent_groups WHERE folder=?" "$1")"
+    [[ -n $row ]] || die "No agent '$1'"
+    id="${row%%$'\t'*}"
+    name="${row#*$'\t'}"
+    if [[ -n $name && $name != "$1" ]]; then
+      echo "This deletes agent '$name' ($1) with its memory, conversations and tasks."
+    else
+      echo "This deletes agent '$1' with its memory, conversations and tasks."
+    fi
     echo "Its files are backed up to $BACKUP_DIR first."
-    read -rp "Type the agent name ($1) to confirm: " a
-    [[ $a == "$1" ]] || { echo "Not deleted."; pause; exit 1; }
+    read -rp "Type the agent name ($1) or 'ok' to confirm: " a
+    [[ $a == "$1" || ( -n $name && $a == "$name" ) || ${a,,} == "ok" ]] || { echo "Not deleted."; pause; exit 1; }
     backup_dir "$checkout/groups/$1" "agent-$1" >/dev/null
     backup_dir "$checkout/data/v2-sessions/$id" "sessions-$1" >/dev/null
     ncl groups delete --id "$id" && {
       docker ps -aq --filter "label=nanoclaw-group-folder=$1" | xargs -r docker rm -f >/dev/null 2>&1
       rm -rf "${checkout:?}/groups/$1" "${checkout:?}/data/v2-sessions/$id"
-      say "Deleted $1."
+      say "Deleted ${name:-$1}."
     }
     pause
     ;;

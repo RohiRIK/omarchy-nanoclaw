@@ -288,6 +288,7 @@ Panel {
                 PanelActionButton {
                   iconText: "󰆴"; tooltipText: "Delete"
                   foreground: root.foreground; fontFamily: root.fontFamily
+                  hoverColor: root.urgent
                   onClicked: root.ctl("agent-delete " + modelData.folder)
                 }
               }
